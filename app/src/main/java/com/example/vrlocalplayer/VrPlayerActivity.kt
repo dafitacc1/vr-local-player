@@ -23,6 +23,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
 import kotlin.math.roundToInt
+import android.util.Log
+import android.view.KeyEvent
+import android.view.MotionEvent
 
 class VrPlayerActivity : AppCompatActivity(), StereoGLSurfaceView.GestureListener {
 
@@ -37,6 +40,9 @@ class VrPlayerActivity : AppCompatActivity(), StereoGLSurfaceView.GestureListene
         private const val SAVE_EVERY_TICKS = 10
         private const val AUTO_HIDE_MS = 4_000L
         private const val SEEK_STEP_MS = 10_000L
+        // Debug: show the Android key code for every button press, so we can map your
+        // controller's real codes. Set to false once the mapping is confirmed.
+        private const val DEBUG_KEY_TOAST = true
     }
 
     private var player: ExoPlayer? = null
@@ -476,6 +482,42 @@ class VrPlayerActivity : AppCompatActivity(), StereoGLSurfaceView.GestureListene
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
             )
     }
+    
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+    // repeatCount == 0 means this is the first press, not an auto-repeat while held.
+    if (DEBUG_KEY_TOAST && event != null && event.repeatCount == 0) {
+        val keyName = KeyEvent.keyCodeToString(keyCode)
+        Toast.makeText(this, "key down: $keyName ($keyCode)", Toast.LENGTH_SHORT).show()
+    }
+    return super.onKeyDown(keyCode, event)
+}
+
+    override fun onGenericMotionEvent(event: MotionEvent?): Boolean {
+        if (DEBUG_KEY_TOAST && event != null) {
+            logJoystickAxes(event)
+        }   
+        return super.onGenericMotionEvent(event)
+    }   
+
+// Some controllers report the joystick/d-pad as analog axis movement instead of key
+// presses. This writes any active axis to logcat (not a toast, since this can fire many
+// times per second while a direction is held).
+    private fun logJoystickAxes(event: MotionEvent) {
+        val axesToWatch = mapOf(
+            MotionEvent.AXIS_HAT_X to "AXIS_HAT_X",
+            MotionEvent.AXIS_HAT_Y to "AXIS_HAT_Y",
+            MotionEvent.AXIS_X to "AXIS_X",
+            MotionEvent.AXIS_Y to "AXIS_Y",
+            MotionEvent.AXIS_Z to "AXIS_Z",
+            MotionEvent.AXIS_RZ to "AXIS_RZ"
+        )
+        for ((axis, axisName) in axesToWatch) {
+            val value = event.getAxisValue(axis)
+            if (value > 0.3f || value < -0.3f) {
+                Log.d("VrPlayerKeyDebug", "$axisName = $value")
+            }
+        }
+}
 
     override fun onPause() {
         super.onPause()
