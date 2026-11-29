@@ -23,9 +23,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
 import kotlin.math.roundToInt
-import android.util.Log
+import android.media.AudioManager
 import android.view.KeyEvent
-import android.view.MotionEvent
+
 
 class VrPlayerActivity : AppCompatActivity(), StereoGLSurfaceView.GestureListener {
 
@@ -42,7 +42,6 @@ class VrPlayerActivity : AppCompatActivity(), StereoGLSurfaceView.GestureListene
         private const val SEEK_STEP_MS = 10_000L
         // Debug: show the Android key code for every button press, so we can map your
         // controller's real codes. Set to false once the mapping is confirmed.
-        private const val DEBUG_KEY_TOAST = true
     }
 
     private var player: ExoPlayer? = null
@@ -483,40 +482,92 @@ class VrPlayerActivity : AppCompatActivity(), StereoGLSurfaceView.GestureListene
             )
     }
     
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-    // repeatCount == 0 means this is the first press, not an auto-repeat while held.
-    if (DEBUG_KEY_TOAST && event != null && event.repeatCount == 0) {
-        val keyName = KeyEvent.keyCodeToString(keyCode)
-        Toast.makeText(this, "key down: $keyName ($keyCode)", Toast.LENGTH_SHORT).show()
+// Controller's redundant second code for each letter button; swallowed so one press
+// doesn't fire its action twice.
+private val DUPLICATE_KEY_CODES = setOf(
+    KeyEvent.KEYCODE_DEL,
+    KeyEvent.KEYCODE_DPAD_CENTER,
+    KeyEvent.KEYCODE_SPACE,
+    KeyEvent.KEYCODE_BACK
+)
+
+override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+    if (keyCode in DUPLICATE_KEY_CODES) {
+        return true
     }
+
+    when (keyCode) {
+        KeyEvent.KEYCODE_BUTTON_Y -> {
+            // A: skip forward
+            seekBy(SEEK_STEP_MS)
+            return true
+        }
+        KeyEvent.KEYCODE_BUTTON_A -> {
+            // B: skip back
+            seekBy(-SEEK_STEP_MS)
+            return true
+        }
+        KeyEvent.KEYCODE_BUTTON_X -> {
+            // C: play/pause, only on the initial press, not while held
+            if (event != null && event.repeatCount == 0) {
+                togglePlayPause()
+            }
+            return true
+        }
+        KeyEvent.KEYCODE_BUTTON_B -> {
+            // D: back, only on the initial press
+            if (event != null && event.repeatCount == 0) {
+                handleBackButton()
+            }
+            return true
+        }
+        KeyEvent.KEYCODE_DPAD_UP -> {
+            // Joystick is rotated: this is physically RIGHT. Same as A: skip forward
+            seekBy(SEEK_STEP_MS)
+            return true
+        }
+        KeyEvent.KEYCODE_DPAD_DOWN -> {
+            // Physically LEFT. Same as B: skip back
+            seekBy(-SEEK_STEP_MS)
+            return true
+        }
+        KeyEvent.KEYCODE_DPAD_LEFT -> {
+            // Physically UP: volume up
+            adjustVolume(true)
+            return true
+        }
+        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            // Physically DOWN: volume down
+            adjustVolume(false)
+            return true
+        }
+    }
+
     return super.onKeyDown(keyCode, event)
 }
 
-    override fun onGenericMotionEvent(event: MotionEvent?): Boolean {
-        if (DEBUG_KEY_TOAST && event != null) {
-            logJoystickAxes(event)
-        }   
-        return super.onGenericMotionEvent(event)
-    }   
+private fun togglePlayPause() {
+    player?.let { if (it.isPlaying) it.pause() else it.play() }
+    scheduleAutoHide()
+}
 
-// Some controllers report the joystick/d-pad as analog axis movement instead of key
-// presses. This writes any active axis to logcat (not a toast, since this can fire many
-// times per second while a direction is held).
-    private fun logJoystickAxes(event: MotionEvent) {
-        val axesToWatch = mapOf(
-            MotionEvent.AXIS_HAT_X to "AXIS_HAT_X",
-            MotionEvent.AXIS_HAT_Y to "AXIS_HAT_Y",
-            MotionEvent.AXIS_X to "AXIS_X",
-            MotionEvent.AXIS_Y to "AXIS_Y",
-            MotionEvent.AXIS_Z to "AXIS_Z",
-            MotionEvent.AXIS_RZ to "AXIS_RZ"
-        )
-        for ((axis, axisName) in axesToWatch) {
-            val value = event.getAxisValue(axis)
-            if (value > 0.3f || value < -0.3f) {
-                Log.d("VrPlayerKeyDebug", "$axisName = $value")
-            }
-        }
+private fun handleBackButton() {
+    // Same escalation as a screen tap: close the settings panel first, then the
+    // timeline overlay, and only exit the app once both are already closed.
+    if (panelScroll.visibility == View.VISIBLE) {
+        panelScroll.visibility = View.GONE
+        scheduleAutoHide()
+    } else if (timelineBar.visibility == View.VISIBLE) {
+        setOverlayVisible(false)
+    } else {
+        finish()
+    }
+}
+
+private fun adjustVolume(raise: Boolean) {
+    val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+    val direction = if (raise) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+    audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
 }
 
     override fun onPause() {
